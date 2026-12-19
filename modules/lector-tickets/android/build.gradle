@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.lectortickets'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.lectortickets"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // Lector de texto de Google ML Kit con el modelo incluido en la app:
+  // funciona sin internet y sin depender de Google Play Services.
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

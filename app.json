@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Cuenti",
+    "slug": "GestorDinero",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.gestordinero.app"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#1a9a55",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.gestordinero.app",
+      "versionCode": 1
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "La app usa la cámara para hacer fotos de tus tickets de compra.",
+          "photosPermission": "La app accede a tus fotos para que elijas la foto de un ticket de compra.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#7c5cff",
+          "defaultChannel": "avisos"
+        }
+      ]
+    ],
+    "scheme": "gestordinero"
+  }
+}

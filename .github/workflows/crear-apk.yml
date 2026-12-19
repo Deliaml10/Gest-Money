@@ -1,0 +1,53 @@
+# Compila la app como APK en los servidores de GitHub (gratis) cada vez que subes cambios,
+# o a mano desde la pestaña "Actions" > "Crear APK" > "Run workflow".
+# El APK aparece en la sección "Releases" del repositorio, listo para descargar en el móvil.
+name: Crear APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Generar el proyecto Android
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Compilar el APK
+        working-directory: android
+        # Solo para móviles de 64 bits (casi todos los actuales): compila más rápido y pesa menos
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+
+      - name: Renombrar el APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk cuenti.apk
+
+      - name: Publicar el APK para descargarlo
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Cuenti (versión ${{ github.run_number }})
+          files: cuenti.apk
+          make_latest: true
