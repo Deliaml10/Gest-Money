@@ -11,14 +11,18 @@ export default function Inicio() {
   const tema = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
   const {
-    cargado, categorias, presupuestoMes: presupuesto, totalMes, disponible, totalPorCategoria,
+    cargado, errorCarga, categorias, presupuestoMes: presupuesto, totalMes, disponible, totalPorCategoria,
     mesVisto, mesActual, resumenAhorros, avisos,
   } = useDatos();
 
   if (!cargado) {
     return (
       <View style={styles.centro}>
-        <ActivityIndicator color={tema.primario} />
+        {errorCarga ? (
+          <Text style={styles.errorCarga}>{errorCarga}</Text>
+        ) : (
+          <ActivityIndicator color={tema.primario} />
+        )}
       </View>
     );
   }
@@ -125,26 +129,34 @@ export default function Inicio() {
             <Text style={styles.textoNueva}>+ Nueva sección</Text>
           </Pressable>
         </View>
-        <View style={styles.rejilla}>
-          {categorias.map((c) => {
+        {errorCarga ? <Text style={styles.avisoCarga}>{errorCarga}</Text> : null}
+        <View style={styles.lista}>
+          {categorias.map((c, i) => {
             const total = totalPorCategoria[c.id] ?? 0;
-            const parte = totalMes > 0 ? Math.round((total / totalMes) * 100) : 0;
+            const parte = totalMes > 0 ? total / totalMes : 0;
             return (
               <Pressable
                 key={c.id}
-                style={[styles.seccion, { backgroundColor: suave(c.color, 0.16) }]}
+                style={[styles.filaSeccion, i > 0 && styles.separador]}
                 onPress={() => router.push({ pathname: '/categoria/[id]', params: { id: c.id } })}
               >
-                <View style={[styles.circuloEmoji, { backgroundColor: c.color }]}>
+                <View style={[styles.circuloEmoji, { backgroundColor: c.color, marginBottom: 0 }]}>
                   <Text style={styles.emoji}>{c.emoji}</Text>
                 </View>
-                <Text style={styles.nombreSeccion} numberOfLines={1}>
-                  {c.nombre}
-                </Text>
-                <Text style={[styles.importeSeccion, { color: c.color }]}>{formatEuros(total)}</Text>
-                <Text style={styles.parteSeccion}>
-                  {parte}% del mes · {c.subcategorias.length} apartados
-                </Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <View style={styles.filaNombre}>
+                    <Text style={[styles.nombreSeccion, { flex: 1 }]} numberOfLines={1}>
+                      {c.nombre}
+                    </Text>
+                    <Text style={[styles.importeSeccion, { color: c.color }]}>{formatEuros(total)}</Text>
+                  </View>
+                  <View style={[styles.barraSeccion, { backgroundColor: suave(c.color, 0.15) }]}>
+                    <View style={[styles.barraSeccionRelleno, { width: `${parte * 100}%`, backgroundColor: c.color }]} />
+                  </View>
+                  <Text style={styles.parteSeccion}>
+                    {Math.round(parte * 100)}% del mes · {c.subcategorias.length} apartados
+                  </Text>
+                </View>
               </Pressable>
             );
           })}
@@ -219,8 +231,14 @@ function crearEstilos(tema: Tema) {
   },
   barraRelleno: { height: '100%', borderRadius: 5, backgroundColor: '#fff' },
   titulo: { fontSize: 20, fontWeight: '800', color: tema.texto, marginBottom: 12 },
-  rejilla: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  seccion: { width: '47.5%', borderRadius: 22, padding: 16, minHeight: 150 },
+  lista: { backgroundColor: tema.tarjeta, borderRadius: 22, paddingHorizontal: 14, ...sombra },
+  filaSeccion: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
+  separador: { borderTopWidth: 1, borderTopColor: tema.borde },
+  filaNombre: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  barraSeccion: { height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 8 },
+  barraSeccionRelleno: { height: '100%', borderRadius: 3 },
+  errorCarga: { color: tema.texto, textAlign: 'center', padding: 30, fontSize: 15, lineHeight: 21 },
+  avisoCarga: { color: tema.negativo, fontSize: 13, marginBottom: 10, fontWeight: '600' },
   circuloEmoji: {
     width: 46,
     height: 46,
@@ -231,7 +249,7 @@ function crearEstilos(tema: Tema) {
   },
   emoji: { fontSize: 24 },
   nombreSeccion: { fontSize: 16, fontWeight: '700', color: tema.texto },
-  importeSeccion: { fontSize: 20, fontWeight: '800', marginTop: 4 },
+  importeSeccion: { fontSize: 17, fontWeight: '800' },
   parteSeccion: { fontSize: 12, color: tema.textoSuave, marginTop: 4 },
   cabeceraSecciones: {
     flexDirection: 'row',

@@ -1,25 +1,47 @@
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { COLORES, EMOJIS, useDatos, useTema } from '../store/DataContext';
+import { COLORES, EMOJIS, ID_COMPRA, useDatos, useTema } from '../store/DataContext';
+import { confirmar } from '../utils/confirmar';
 import { sombra, suave, Tema } from '../utils/tema';
 import { volver } from '../utils/navegacion';
 
+/** Crear una sección nueva o, si llega `id`, editar una que ya existe. */
 export default function NuevaSeccion() {
   const tema = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
-  const { categorias, addCategoria } = useDatos();
-  const [nombre, setNombre] = useState('');
-  const [color, setColor] = useState(COLORES[categorias.length % COLORES.length]);
-  const [emoji, setEmoji] = useState(EMOJIS[categorias.length % EMOJIS.length]);
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { categorias, gastos, addCategoria, updateCategoria, deleteCategoria } = useDatos();
+  const editando = categorias.find((c) => c.id === id);
+  const [nombre, setNombre] = useState(editando?.nombre ?? '');
+  const [color, setColor] = useState(editando?.color ?? COLORES[categorias.length % COLORES.length]);
+  const [emoji, setEmoji] = useState(editando?.emoji ?? EMOJIS[categorias.length % EMOJIS.length]);
   const [error, setError] = useState('');
+  // Si la sección tiene un color o icono que no está en la lista, se muestra también
+  const colores = COLORES.includes(color) ? COLORES : [color, ...COLORES];
+  const emojis = EMOJIS.includes(emoji) ? EMOJIS : [emoji, ...EMOJIS];
 
   const crear = () => {
     const limpio = nombre.trim();
     if (!limpio) return setError('Escribe un nombre para la sección');
-    if (categorias.some((c) => c.nombre.toLowerCase() === limpio.toLowerCase()))
+    if (categorias.some((c) => c.id !== editando?.id && c.nombre.toLowerCase() === limpio.toLowerCase()))
       return setError('Ya existe una sección con ese nombre');
-    addCategoria(limpio, color, emoji);
+    if (editando) updateCategoria(editando.id, { nombre: limpio, color, emoji });
+    else addCategoria(limpio, color, emoji);
     volver();
+  };
+
+  const eliminar = () => {
+    if (!editando) return;
+    const n = gastos.filter((g) => g.categoriaId === editando.id).length;
+    confirmar(
+      'Eliminar sección',
+      `¿Eliminar «${editando.nombre}»?${n ? ` También se borrarán sus ${n} gastos.` : ''}`,
+      () => {
+        deleteCategoria(editando.id);
+        router.dismissTo('/');
+      },
+    );
   };
 
   return (
@@ -28,6 +50,7 @@ export default function NuevaSeccion() {
       contentContainerStyle={styles.contenido}
       keyboardShouldPersistTaps="handled"
     >
+      <Stack.Screen options={{ title: editando ? 'Editar sección' : 'Nueva sección' }} />
       {/* Vista previa de cómo quedará */}
       <View style={[styles.previa, { backgroundColor: suave(color, 0.16) }]}>
         <View style={[styles.circuloEmoji, { backgroundColor: color }]}>
@@ -50,12 +73,12 @@ export default function NuevaSeccion() {
         placeholderTextColor={tema.textoSuave}
         returnKeyType="done"
         onSubmitEditing={crear}
-        autoFocus
+        autoFocus={!editando}
       />
 
       <Text style={styles.etiqueta}>Icono</Text>
       <View style={styles.opciones}>
-        {EMOJIS.map((e) => (
+        {emojis.map((e) => (
           <Pressable
             key={e}
             onPress={() => setEmoji(e)}
@@ -68,7 +91,7 @@ export default function NuevaSeccion() {
 
       <Text style={styles.etiqueta}>Color</Text>
       <View style={styles.opciones}>
-        {COLORES.map((c) => (
+        {colores.map((c) => (
           <Pressable
             key={c}
             onPress={() => setColor(c)}
@@ -80,8 +103,13 @@ export default function NuevaSeccion() {
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Pressable style={[styles.boton, { backgroundColor: color }]} onPress={crear}>
-        <Text style={styles.botonTexto}>Crear sección ✓</Text>
+        <Text style={styles.botonTexto}>{editando ? 'Guardar cambios ✓' : 'Crear sección ✓'}</Text>
       </Pressable>
+      {editando && editando.id !== ID_COMPRA && (
+        <Pressable style={styles.botonBorrar} onPress={eliminar}>
+          <Text style={styles.botonBorrarTexto}>🗑️ Eliminar sección</Text>
+        </Pressable>
+      )}
     </ScrollView>
   );
 }
@@ -120,5 +148,7 @@ function crearEstilos(tema: Tema) {
     error: { color: tema.negativo, marginTop: 14, fontWeight: '600' },
     boton: { borderRadius: 18, padding: 18, alignItems: 'center', marginTop: 28, ...sombra },
     botonTexto: { color: '#fff', fontSize: 17, fontWeight: '800' },
+    botonBorrar: { borderRadius: 18, padding: 16, alignItems: 'center', marginTop: 12 },
+    botonBorrarTexto: { color: tema.negativo, fontSize: 16, fontWeight: '700' },
   });
 }

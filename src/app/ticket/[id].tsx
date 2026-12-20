@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SelectorApartado } from '../../components/SelectorApartado';
@@ -33,6 +33,19 @@ export default function DetalleTicket() {
 
   return (
     <ScrollView style={styles.pantalla} contentContainerStyle={styles.contenido}>
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <Pressable
+              onPress={() => router.push({ pathname: '/nuevo-gasto', params: { gastoId: gasto.id } })}
+              style={styles.botonEditar}
+              accessibilityLabel="Editar ticket"
+            >
+              <Text style={styles.textoEditar}>✏️ Editar</Text>
+            </Pressable>
+          ),
+        }}
+      />
       <View style={[styles.cabecera, { backgroundColor: color }]}>
         <Text style={styles.super}>🏪 {ticket.supermercado}</Text>
         <Text style={styles.fecha}>{fecha}</Text>
@@ -94,6 +107,8 @@ export default function DetalleTicket() {
 
 function crearEstilos(tema: Tema) {
   return StyleSheet.create({
+    botonEditar: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: tema.tarjeta },
+    textoEditar: { fontSize: 14, fontWeight: '700', color: tema.texto },
     pantalla: { flex: 1, width: '100%', backgroundColor: tema.fondo },
     contenido: { padding: 20, paddingBottom: 40 },
     cabecera: { borderRadius: 26, padding: 22, marginBottom: 20, ...sombra },

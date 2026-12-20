@@ -1,10 +1,9 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useMemo, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -12,22 +11,42 @@ import {
 } from 'react-native';
 import { SelectorApartado } from '../components/SelectorApartado';
 import { ID_COMPRA, useDatos, useTema } from '../store/DataContext';
+import { confirmar } from '../utils/confirmar';
 import { parseImporte } from '../utils/format';
 import { volver } from '../utils/navegacion';
+import { useAlturaTeclado } from '../utils/teclado';
 import { sombra, suave, Tema } from '../utils/tema';
 
+/** Importe guardado → texto para el campo ("12,5" → "12,50"). */
+const aTextoImporte = (n: number) => n.toFixed(2).replace('.', ',');
+
+/** Añadir un gasto o, si llega `gastoId`, editar uno que ya existe. */
 export default function NuevoGasto() {
   const tema = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
-  const { categorias, addGasto } = useDatos();
-  const params = useLocalSearchParams<{ categoriaId?: string; subcategoriaId?: string }>();
-  const [importe, setImporte] = useState('');
-  const [descripcion, setDescripcion] = useState('');
-  const [categoriaId, setCategoriaId] = useState<string | undefined>(
-    params.categoriaId ?? categorias[0]?.id,
+  const { categorias, gastos, addGasto, updateGasto, deleteGasto } = useDatos();
+  const params = useLocalSearchParams<{ categoriaId?: string; subcategoriaId?: string; gastoId?: string }>();
+  const editando = gastos.find((g) => g.id === params.gastoId);
+  const [importe, setImporte] = useState(editando ? aTextoImporte(editando.importe) : '');
+  const [descripcion, setDescripcion] = useState(editando?.descripcion ?? '');
+  const [supermercado, setSupermercado] = useState(editando?.ticket?.supermercado ?? '');
+  /** Productos del ticket (solo al editar un ticket) */
+  const [productos, setProductos] = useState(
+    (editando?.ticket?.productos ?? []).map((p, i) => ({ clave: i, nombre: p.nombre, precio: aTextoImporte(p.precio) })),
   );
-  const [subcategoriaId, setSubcategoriaId] = useState<string | undefined>(params.subcategoriaId);
+  const cambiarProducto = (clave: number, cambios: { nombre?: string; precio?: string }) =>
+    setProductos((ps) => ps.map((p) => (p.clave === clave ? { ...p, ...cambios } : p)));
+  const [categoriaId, setCategoriaId] = useState<string | undefined>(
+    editando?.categoriaId ?? params.categoriaId ?? categorias[0]?.id,
+  );
+  const [subcategoriaId, setSubcategoriaId] = useState<string | undefined>(
+    editando ? editando.subcategoriaId : params.subcategoriaId,
+  );
   const [error, setError] = useState('');
+  const alturaTeclado = useAlturaTeclado();
+  const scroll = useRef<ScrollViewInstance>(null);
+  /** Al escribir la nota, baja la pantalla para que se vea por encima del teclado. */
+  const mostrarNota = () => setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 350);
 
   const categoria = categorias.find((c) => c.id === categoriaId);
   const color = categoria?.color ?? tema.primario;
@@ -36,18 +55,42 @@ export default function NuevoGasto() {
     const cantidad = parseImporte(importe);
     if (isNaN(cantidad) || cantidad <= 0) return setError('Escribe un importe válido, por ejemplo 12,50');
     if (!categoriaId) return setError('Elige una sección');
-    addGasto({ categoriaId, subcategoriaId, importe: cantidad, descripcion: descripcion.trim() });
+    if (editando) {
+      updateGasto(editando.id, {
+        categoriaId,
+        subcategoriaId,
+        importe: cantidad,
+        descripcion: descripcion.trim(),
+        ...(editando.ticket && {
+          ticket: {
+            ...editando.ticket,
+            supermercado: supermercado.trim() || editando.ticket.supermercado,
+            productos: productos
+              .map((p) => ({ nombre: p.nombre.trim(), precio: parseImporte(p.precio) }))
+              .filter((p) => p.nombre && !isNaN(p.precio)),
+          },
+        }),
+      });
+    } else {
+      addGasto({ categoriaId, subcategoriaId, importe: cantidad, descripcion: descripcion.trim() });
+    }
     volver();
   };
 
+  const eliminar = () =>
+    editando &&
+    confirmar('Eliminar gasto', '¿Eliminar este gasto?', () => {
+      deleteGasto(editando.id);
+      router.dismissTo('/');
+    });
+
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, width: '100%', alignSelf: 'stretch', backgroundColor: tema.fondo }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <View style={{ flex: 1, width: '100%', alignSelf: 'stretch', backgroundColor: tema.fondo }}>
+      <Stack.Screen options={{ title: editando ? 'Editar gasto' : 'Nuevo gasto' }} />
       <ScrollView
+        ref={scroll}
         style={{ width: '100%' }}
-        contentContainerStyle={styles.contenido}
+        contentContainerStyle={[styles.contenido, { paddingBottom: 40 + alturaTeclado }]}
         keyboardShouldPersistTaps="handled"
       >
         <View style={[styles.tarjetaImporte, { backgroundColor: color }]}>
@@ -63,7 +106,7 @@ export default function NuevoGasto() {
               placeholder="0,00"
               placeholderTextColor="rgba(255,255,255,0.6)"
               keyboardType="decimal-pad"
-              autoFocus
+              autoFocus={!editando}
             />
             <Text style={styles.euro}>€</Text>
           </View>
@@ -77,8 +120,8 @@ export default function NuevoGasto() {
               <Pressable
                 key={c.id}
                 onPress={() => {
+                  if (c.id !== categoriaId) setSubcategoriaId(undefined);
                   setCategoriaId(c.id);
-                  setSubcategoriaId(undefined);
                   setError('');
                 }}
                 style={[
@@ -94,7 +137,7 @@ export default function NuevoGasto() {
           })}
         </View>
 
-        {categoriaId === ID_COMPRA && (
+        {categoriaId === ID_COMPRA && !editando && (
           <Pressable
             style={[styles.enlaceTicket, { borderColor: color }]}
             onPress={() => router.replace('/ticket/nuevo')}
@@ -110,24 +153,80 @@ export default function NuevoGasto() {
           </>
         )}
 
+        {editando?.ticket && (
+          <>
+            <Text style={styles.etiqueta}>Supermercado</Text>
+            <TextInput
+              style={styles.input}
+              value={supermercado}
+              onChangeText={setSupermercado}
+              placeholder="Ej. Mercadona"
+              placeholderTextColor={tema.textoSuave}
+            />
+
+            <Text style={styles.etiqueta}>Productos</Text>
+            {productos.map((p) => (
+              <View key={p.clave} style={styles.filaProducto}>
+                <TextInput
+                  style={[styles.input, styles.inputProducto]}
+                  value={p.nombre}
+                  onChangeText={(t) => cambiarProducto(p.clave, { nombre: t })}
+                  placeholder="Producto"
+                  placeholderTextColor={tema.textoSuave}
+                />
+                <TextInput
+                  style={[styles.input, styles.inputPrecio]}
+                  value={p.precio}
+                  onChangeText={(t) => cambiarProducto(p.clave, { precio: t })}
+                  placeholder="0,00"
+                  placeholderTextColor={tema.textoSuave}
+                  keyboardType="decimal-pad"
+                />
+                <Pressable
+                  onPress={() => setProductos((ps) => ps.filter((x) => x.clave !== p.clave))}
+                  hitSlop={8}
+                  accessibilityLabel="Quitar producto"
+                >
+                  <Text style={styles.quitar}>✕</Text>
+                </Pressable>
+              </View>
+            ))}
+            <Pressable
+              style={[styles.anadirProducto, { borderColor: color }]}
+              onPress={() =>
+                setProductos((ps) => [...ps, { clave: Math.max(-1, ...ps.map((x) => x.clave)) + 1, nombre: '', precio: '' }])
+              }
+            >
+              <Text style={[styles.anadirProductoTexto, { color }]}>+ Añadir producto</Text>
+            </Pressable>
+          </>
+        )}
+
         <Text style={styles.etiqueta}>Nota (opcional)</Text>
         <TextInput
-          style={styles.input}
+          style={[styles.input, styles.nota]}
           value={descripcion}
           onChangeText={setDescripcion}
+          onFocus={mostrarNota}
+          onContentSizeChange={() => alturaTeclado > 0 && scroll.current?.scrollToEnd({ animated: false })}
           placeholder="Ej. Compra semanal en el súper"
           placeholderTextColor={tema.textoSuave}
-          returnKeyType="done"
-          onSubmitEditing={guardar}
+          multiline
+          textAlignVertical="top"
         />
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
         <Pressable style={[styles.boton, { backgroundColor: color }]} onPress={guardar}>
-          <Text style={styles.botonTexto}>Guardar gasto ✓</Text>
+          <Text style={styles.botonTexto}>{editando ? 'Guardar cambios ✓' : 'Guardar gasto ✓'}</Text>
         </Pressable>
+        {editando && (
+          <Pressable style={styles.botonBorrar} onPress={eliminar}>
+            <Text style={styles.botonBorrarTexto}>🗑️ Eliminar gasto</Text>
+          </Pressable>
+        )}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -157,6 +256,15 @@ function crearEstilos(tema: Tema) {
     borderWidth: 1,
     borderColor: tema.borde,
   },
+  filaProducto: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  inputProducto: { flex: 1, minWidth: 0, paddingVertical: 12 },
+  inputPrecio: { width: 90, paddingVertical: 12, textAlign: 'right' },
+  quitar: { fontSize: 18, color: tema.textoSuave, paddingHorizontal: 4 },
+  anadirProducto: { borderWidth: 2, borderStyle: 'dashed', borderRadius: 14, padding: 10, alignItems: 'center' },
+  anadirProductoTexto: { fontWeight: '700', fontSize: 14 },
+  nota: { minHeight: 96, maxHeight: 200, paddingTop: 14 },
+  botonBorrar: { borderRadius: 18, padding: 16, alignItems: 'center', marginTop: 12 },
+  botonBorrarTexto: { color: tema.negativo, fontSize: 16, fontWeight: '700' },
   enlaceTicket: { borderWidth: 2, borderStyle: 'dashed', borderRadius: 14, padding: 12, marginTop: 12, alignItems: 'center' },
   enlaceTicketTexto: { fontWeight: '700', fontSize: 14 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

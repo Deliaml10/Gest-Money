@@ -40,6 +40,12 @@
           "color": "#7c5cff",
           "defaultChannel": "avisos"
         }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true
+        }
       ]
     ],
     "scheme": "gestordinero"

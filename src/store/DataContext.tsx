@@ -1,6 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { claveMes, claveMesDeIso, fechaParaMes, nuevoId, sumarMeses } from '../utils/format';
+import { apartarIlegible, guardarDatos, leerDatos } from '../utils/almacen';
 import { borrarFoto } from '../utils/fotos';
 import { Tema, TEMA_POR_DEFECTO, TemaId, TEMAS } from '../utils/tema';
 
@@ -166,6 +166,8 @@ function conCompra(categorias: Categoria[]): Categoria[] {
 
 type Ctx = Datos & {
   cargado: boolean;
+  /** Mensaje si no se han podido abrir los datos guardados */
+  errorCarga: string;
   /** Mes actual ("AAAA-MM") */
   mesActual: string;
   /** Mes que se está viendo en Inicio y en las secciones */
@@ -190,6 +192,7 @@ type Ctx = Datos & {
   setAvisos: (cambios: Partial<Avisos>) => void;
   /** Aporte (importe > 0) o retirada (importe < 0); por defecto en el mes actual */
   addMovimientoAhorro: (importe: number, nota: string, mes?: string) => void;
+  updateMovimientoAhorro: (id: string, cambios: { importe?: number; nota?: string }) => void;
   deleteMovimientoAhorro: (id: string) => void;
   totalPorCategoria: Record<string, number>;
   /** Totales del mes por subcategoría (clave: id de subcategoría, o "sin:<idCategoria>") */
@@ -199,9 +202,12 @@ type Ctx = Datos & {
   setPresupuesto: (cantidad: number, mes?: string) => void;
   setTema: (id: TemaId) => void;
   addCategoria: (nombre: string, color: string, emoji: string) => void;
+  updateCategoria: (id: string, cambios: Partial<Pick<Categoria, 'nombre' | 'color' | 'emoji'>>) => void;
   deleteCategoria: (id: string) => void;
   /** Crea un apartado (o reutiliza uno con el mismo nombre) y devuelve su id. */
   addSubcategoria: (categoriaId: string, nombre: string) => string;
+  /** Cambia el nombre de un apartado. */
+  renameSubcategoria: (categoriaId: string, subId: string, nombre: string) => void;
   deleteSubcategoria: (categoriaId: string, subId: string) => void;
   addGasto: (g: Omit<Gasto, 'id' | 'fecha'> & { fecha?: string }) => void;
   /** Cambia datos de un gasto ya guardado (p. ej. su apartado). */
@@ -218,18 +224,32 @@ const DataContext = createContext<Ctx | null>(null);
 export function DataProvider({ children }: { children: ReactNode }) {
   const [datos, setDatos] = useState<Datos>(DATOS_INICIALES);
   const [cargado, setCargado] = useState(false);
+  const [errorCarga, setErrorCarga] = useState('');
   const [mesVisto, setMesVisto] = useState(claveMes());
 
+  // Los datos se guardan cifrados (ver utils/almacen.ts). Los de versiones anteriores,
+  // que estaban sin cifrar, se leen y se vuelven a guardar cifrados en cuanto se abre la app.
   useEffect(() => {
-    AsyncStorage.getItem(CLAVE)
-      .then((json) => {
-        if (json) setDatos(normalizar(JSON.parse(json)));
-      })
-      .finally(() => setCargado(true));
+    (async () => {
+      const lectura = await leerDatos(CLAVE);
+      if (lectura.estado === 'ok') {
+        const leidos = normalizar(JSON.parse(lectura.json));
+        if (lectura.sinCifrar) await guardarDatos(CLAVE, JSON.stringify(leidos));
+        setDatos(leidos);
+      } else if (lectura.estado === 'ilegible') {
+        // Se guarda una copia aparte y se empieza de cero
+        await apartarIlegible(CLAVE);
+        setErrorCarga('No se han podido abrir los datos guardados en este móvil. La app empieza de cero.');
+      }
+      setCargado(true);
+    })().catch(() => {
+      // Si falla el almacén seguro no se guarda nada, para no tapar los datos que haya
+      setErrorCarga('No se han podido abrir tus datos. Cierra la app y vuelve a abrirla.');
+    });
   }, []);
 
   useEffect(() => {
-    if (cargado) AsyncStorage.setItem(CLAVE, JSON.stringify(datos));
+    if (cargado) guardarDatos(CLAVE, JSON.stringify(datos)).catch(() => undefined);
   }, [datos, cargado]);
 
   const valor = useMemo<Ctx>(() => {
@@ -279,6 +299,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return {
       ...datos,
       cargado,
+      errorCarga,
       mesActual,
       mesVisto,
       setMesVisto,
@@ -301,6 +322,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
             ...d.ahorros,
           ],
         })),
+      updateMovimientoAhorro: (id, cambios) =>
+        setDatos((d) => ({
+          ...d,
+          ahorros: d.ahorros.map((a) =>
+            a.id === id
+              ? {
+                  ...a,
+                  ...(cambios.importe !== undefined && { importe: Math.round(cambios.importe * 100) / 100 }),
+                  ...(cambios.nota !== undefined && { nota: cambios.nota.trim() }),
+                }
+              : a,
+          ),
+        })),
       deleteMovimientoAhorro: (id) => setDatos((d) => ({ ...d, ahorros: d.ahorros.filter((a) => a.id !== id) })),
       totalPorCategoria,
       totalPorSubcategoria,
@@ -321,6 +355,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
             { id: nuevoId(), nombre: nombre.trim(), color, emoji, subcategorias: [] },
           ],
         })),
+      updateCategoria: (id, cambios) =>
+        cambiarCategoria(id, (c) => ({ ...c, ...cambios, ...(cambios.nombre !== undefined && { nombre: cambios.nombre.trim() }) })),
       deleteCategoria: (id) => {
         if (id === ID_COMPRA) return;
         setDatos((d) => {
@@ -342,6 +378,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
         cambiarCategoria(categoriaId, (c) => ({ ...c, subcategorias: [...c.subcategorias, nuevo] }));
         return nuevo.id;
       },
+      renameSubcategoria: (categoriaId, subId, nombre) =>
+        cambiarCategoria(categoriaId, (c) => ({
+          ...c,
+          subcategorias: c.subcategorias.map((s) => (s.id === subId ? { ...s, nombre: nombre.trim() } : s)),
+        })),
       // Los gastos de un apartado borrado pasan a "Sin apartado" dentro de la misma categoría.
       deleteSubcategoria: (categoriaId, subId) =>
         setDatos((d) => ({
@@ -380,7 +421,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         });
       },
     };
-  }, [datos, cargado, mesVisto]);
+  }, [datos, cargado, errorCarga, mesVisto]);
 
   return <DataContext.Provider value={valor}>{children}</DataContext.Provider>;
 }

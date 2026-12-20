@@ -14,9 +14,12 @@ export default function DetalleCategoria() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     categorias, gastosMes, mesVisto, totalPorCategoria, totalPorSubcategoria,
-    deleteGasto, updateGasto, addSubcategoria, deleteSubcategoria,
+    deleteGasto, updateGasto, addSubcategoria, deleteSubcategoria, renameSubcategoria,
   } = useDatos();
   const [nuevoApartado, setNuevoApartado] = useState('');
+  /** Apartado que se está editando (id) y el nombre escrito */
+  const [editandoSub, setEditandoSub] = useState<string | null>(null);
+  const [nombreSubEditado, setNombreSubEditado] = useState('');
   const categoria = categorias.find((c) => c.id === id);
 
   if (!categoria) {
@@ -28,6 +31,25 @@ export default function DetalleCategoria() {
   const sinApartado = totalPorSubcategoria[`sin:${categoria.id}`] ?? 0;
   const nombreSub = (subId?: string) =>
     categoria.subcategorias.find((s) => s.id === subId)?.nombre ?? 'Sin apartado';
+
+  const empezarEdicion = (subId: string, nombre: string) => {
+    setEditandoSub(subId);
+    setNombreSubEditado(nombre);
+  };
+  const guardarApartado = () => {
+    const limpio = nombreSubEditado.trim();
+    if (editandoSub && limpio) renameSubcategoria(categoria.id, editandoSub, limpio);
+    setEditandoSub(null);
+  };
+  const borrarApartado = (subId: string, nombre: string) =>
+    confirmar(
+      'Eliminar apartado',
+      `¿Eliminar el apartado «${nombre}»? Sus gastos quedarán como «Sin apartado».`,
+      () => {
+        deleteSubcategoria(categoria.id, subId);
+        setEditandoSub(null);
+      },
+    );
 
   const crearApartado = () => {
     const limpio = nuevoApartado.trim();
@@ -58,13 +80,22 @@ export default function DetalleCategoria() {
         options={{
           title: `${categoria.emoji} ${categoria.nombre}`,
           headerRight: () => (
-            <Pressable
-              style={[styles.botonMas, { backgroundColor: categoria.color }]}
-              onPress={() => router.push({ pathname: '/nuevo-gasto', params: { categoriaId: categoria.id } })}
-              accessibilityLabel="Añadir gasto"
-            >
-              <Text style={styles.mas}>+</Text>
-            </Pressable>
+            <View style={styles.botonesCabecera}>
+              <Pressable
+                style={[styles.botonMas, { backgroundColor: suave(categoria.color, 0.2) }]}
+                onPress={() => router.push({ pathname: '/nueva-seccion', params: { id: categoria.id } })}
+                accessibilityLabel="Editar sección"
+              >
+                <Text style={styles.lapiz}>✏️</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.botonMas, { backgroundColor: categoria.color }]}
+                onPress={() => router.push({ pathname: '/nuevo-gasto', params: { categoriaId: categoria.id } })}
+                accessibilityLabel="Añadir gasto"
+              >
+                <Cruz />
+              </Pressable>
+            </View>
           ),
         }}
       />
@@ -121,6 +152,31 @@ export default function DetalleCategoria() {
         <View style={styles.tarjeta}>
           {filas.map((f) => {
             const parte = total > 0 ? f.total / total : 0;
+            if (f.id && f.id === editandoSub) {
+              return (
+                <View key={f.id} style={styles.filaEdicion}>
+                  <TextInput
+                    style={styles.input}
+                    value={nombreSubEditado}
+                    onChangeText={setNombreSubEditado}
+                    onSubmitEditing={guardarApartado}
+                    returnKeyType="done"
+                    autoFocus
+                  />
+                  <View style={styles.filaBotonesEdicion}>
+                    <Pressable style={styles.botonTexto} onPress={() => setEditandoSub(null)}>
+                      <Text style={styles.textoSecundario}>Cancelar</Text>
+                    </Pressable>
+                    <Pressable style={styles.botonTexto} onPress={() => borrarApartado(f.id, f.nombre)}>
+                      <Text style={[styles.textoSecundario, { color: tema.negativo }]}>Eliminar</Text>
+                    </Pressable>
+                    <Pressable style={[styles.botonGuardar, { backgroundColor: categoria.color }]} onPress={guardarApartado}>
+                      <Text style={styles.textoGuardar}>Guardar</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            }
             return (
               <Pressable
                 key={f.id || 'sin'}
@@ -132,18 +188,21 @@ export default function DetalleCategoria() {
                     params: { categoriaId: categoria.id, subcategoriaId: f.id },
                   })
                 }
-                onLongPress={() =>
-                  f.id &&
-                  confirmar(
-                    'Eliminar apartado',
-                    `¿Eliminar el apartado «${f.nombre}»? Sus gastos quedarán como «Sin apartado».`,
-                    () => deleteSubcategoria(categoria.id, f.id),
-                  )
-                }
+                onLongPress={() => f.id && empezarEdicion(f.id, f.nombre)}
               >
                 <View style={styles.filaTexto}>
-                  <Text style={styles.nombreApartado}>{f.nombre}</Text>
+                  <Text style={[styles.nombreApartado, { flex: 1 }]}>{f.nombre}</Text>
                   <Text style={styles.importeApartado}>{formatEuros(f.total)}</Text>
+                  {f.id ? (
+                    <Pressable
+                      onPress={() => empezarEdicion(f.id, f.nombre)}
+                      hitSlop={10}
+                      style={styles.lapizPequeno}
+                      accessibilityLabel={`Editar apartado ${f.nombre}`}
+                    >
+                      <Text style={{ fontSize: 14 }}>✏️</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
                 <View style={[styles.barra, { backgroundColor: suave(categoria.color, 0.15) }]}>
                   <View
@@ -166,10 +225,10 @@ export default function DetalleCategoria() {
               returnKeyType="done"
             />
             <Pressable style={[styles.botonAnadir, { backgroundColor: categoria.color }]} onPress={crearApartado}>
-              <Text style={styles.mas}>+</Text>
+              <Cruz />
             </Pressable>
           </View>
-          <Text style={styles.pista}>Toca un apartado para añadirle un gasto · mantén pulsado para borrarlo</Text>
+          <Text style={styles.pista}>Toca un apartado para añadirle un gasto · ✏️ para cambiarle el nombre o borrarlo</Text>
         </View>
 
         {/* Movimientos */}
@@ -178,7 +237,11 @@ export default function DetalleCategoria() {
           <Pressable
             key={g.id}
             style={styles.movimiento}
-            onPress={() => g.ticket && router.push({ pathname: '/ticket/[id]', params: { id: g.id } })}
+            onPress={() =>
+              g.ticket
+                ? router.push({ pathname: '/ticket/[id]', params: { id: g.id } })
+                : router.push({ pathname: '/nuevo-gasto', params: { gastoId: g.id } })
+            }
             onLongPress={() => confirmar('Eliminar gasto', '¿Eliminar este gasto?', () => deleteGasto(g.id))}
           >
             <View style={[styles.puntoMov, { backgroundColor: suave(categoria.color, 0.2) }]}>
@@ -204,7 +267,7 @@ export default function DetalleCategoria() {
           <Text style={styles.vacio}>No hay gastos en este mes 🌱</Text>
         ) : (
           <Text style={styles.pista}>
-            {esCompra ? 'Toca un ticket para verlo · ' : ''}Mantén pulsado un gasto para eliminarlo.
+            Toca un gasto para editarlo · mantén pulsado para eliminarlo.
           </Text>
         )}
       </ScrollView>
@@ -217,15 +280,15 @@ function crearEstilos(tema: Tema) {
   botonTicket: { borderRadius: 18, padding: 16, alignItems: 'center', marginBottom: 24, ...sombra },
   botonTicketTexto: { color: '#fff', fontSize: 16, fontWeight: '800' },
   botonMas: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  mas: {
-    width: '100%',
-    color: '#fff',
-    fontSize: 26,
-    fontWeight: '600',
-    lineHeight: 30,
-    textAlign: 'center',
-    textAlignVertical: 'center',
-  },
+  botonesCabecera: { flexDirection: 'row', gap: 8 },
+  lapiz: { fontSize: 17 },
+  lapizPequeno: { marginLeft: 10 },
+  filaEdicion: { marginBottom: 14, gap: 8 },
+  filaBotonesEdicion: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 6 },
+  botonTexto: { paddingHorizontal: 10, paddingVertical: 8 },
+  textoSecundario: { fontSize: 14, fontWeight: '700', color: tema.textoSuave },
+  botonGuardar: { borderRadius: 12, paddingHorizontal: 16, paddingVertical: 9 },
+  textoGuardar: { color: '#fff', fontSize: 14, fontWeight: '800' },
   resumen: { borderRadius: 28, padding: 22, marginBottom: 24, ...sombra },
   emojiGrande: { fontSize: 36, marginBottom: 6 },
   mes: { color: '#fff', opacity: 0.9, fontSize: 14, fontWeight: '600' },
@@ -268,3 +331,20 @@ function crearEstilos(tema: Tema) {
   pista: { textAlign: 'center', color: tema.textoSuave, fontSize: 12, marginTop: 10 },
 });
 }
+
+/** Cruz «+» dibujada (no con texto) para que quede siempre centrada en su botón. */
+function Cruz() {
+  const styles = estilosCruz;
+  return (
+    <View style={styles.cruz}>
+      <View style={styles.cruzH} />
+      <View style={styles.cruzV} />
+    </View>
+  );
+}
+
+const estilosCruz = StyleSheet.create({
+  cruz: { width: 18, height: 18 },
+  cruzH: { position: 'absolute', left: 0, right: 0, top: 7, height: 4, borderRadius: 2, backgroundColor: '#fff' },
+  cruzV: { position: 'absolute', top: 0, bottom: 0, left: 7, width: 4, borderRadius: 2, backgroundColor: '#fff' },
+});

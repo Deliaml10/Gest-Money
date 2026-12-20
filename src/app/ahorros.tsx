@@ -84,6 +84,7 @@ export default function Ahorros() {
         <Pressable
           key={a.id}
           style={styles.movimiento}
+          onPress={() => router.push({ pathname: '/ahorro-movimiento', params: { id: a.id } })}
           onLongPress={() =>
             confirmar('Eliminar movimiento', '¿Eliminar este movimiento de ahorros?', () => deleteMovimientoAhorro(a.id))
           }
@@ -104,7 +105,7 @@ export default function Ahorros() {
       {movimientos.length === 0 ? (
         <Text style={styles.pista}>Aún no has hecho aportes. Usa «+ Aportar» cuando apartes dinero.</Text>
       ) : (
-        <Text style={styles.pista}>Mantén pulsado un movimiento para eliminarlo.</Text>
+        <Text style={styles.pista}>Toca un movimiento para editarlo · mantén pulsado para eliminarlo.</Text>
       )}
     </ScrollView>
   );
