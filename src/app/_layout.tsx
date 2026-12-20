@@ -30,6 +30,8 @@ function Navegacion() {
         <Stack.Screen name="+not-found" options={{ headerShown: false }} />
         <Stack.Screen name="ahorros" options={{ title: '🐷 Ahorros' }} />
         <Stack.Screen name="ahorro-movimiento" options={{ title: 'Ahorros', presentation: presentacionModal }} />
+        <Stack.Screen name="reembolso" options={{ title: 'Reembolso', presentation: presentacionModal }} />
+        <Stack.Screen name="reembolsos" options={{ title: '↩️ Reembolsos' }} />
         <Stack.Screen name="recetas/index" options={{ title: 'Comidas recomendadas' }} />
         <Stack.Screen name="recetas/[id]" options={{ title: 'Receta' }} />
         <Stack.Screen name="ajustes" options={{ title: 'Ajustes' }} />

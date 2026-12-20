@@ -12,7 +12,7 @@ import {
 import { SelectorApartado } from '../components/SelectorApartado';
 import { ID_COMPRA, useDatos, useTema } from '../store/DataContext';
 import { confirmar } from '../utils/confirmar';
-import { parseImporte } from '../utils/format';
+import { formatEuros, formatFecha, parseImporte } from '../utils/format';
 import { volver } from '../utils/navegacion';
 import { useAlturaTeclado } from '../utils/teclado';
 import { sombra, suave, Tema } from '../utils/tema';
@@ -24,7 +24,7 @@ const aTextoImporte = (n: number) => n.toFixed(2).replace('.', ',');
 export default function NuevoGasto() {
   const tema = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
-  const { categorias, gastos, addGasto, updateGasto, deleteGasto } = useDatos();
+  const { categorias, gastos, reembolsos, addGasto, updateGasto, deleteGasto } = useDatos();
   const params = useLocalSearchParams<{ categoriaId?: string; subcategoriaId?: string; gastoId?: string }>();
   const editando = gastos.find((g) => g.id === params.gastoId);
   const [importe, setImporte] = useState(editando ? aTextoImporte(editando.importe) : '');
@@ -43,6 +43,8 @@ export default function NuevoGasto() {
     editando ? editando.subcategoriaId : params.subcategoriaId,
   );
   const [error, setError] = useState('');
+  const reembolsosDelGasto = editando ? reembolsos.filter((r) => r.gastoId === editando.id) : [];
+  const devuelto = reembolsosDelGasto.reduce((acc, r) => acc + r.importe, 0);
   const alturaTeclado = useAlturaTeclado();
   const scroll = useRef<ScrollViewInstance>(null);
   /** Al escribir la nota, baja la pantalla para que se vea por encima del teclado. */
@@ -221,6 +223,39 @@ export default function NuevoGasto() {
           <Text style={styles.botonTexto}>{editando ? 'Guardar cambios ✓' : 'Guardar gasto ✓'}</Text>
         </Pressable>
         {editando && (
+          <View style={styles.cajaReembolsos}>
+            <Text style={styles.tituloReembolsos}>↩️ Reembolsos de este gasto</Text>
+            {reembolsosDelGasto.length > 0 ? (
+              <>
+                {reembolsosDelGasto.map((r) => (
+                  <Pressable
+                    key={r.id}
+                    style={styles.filaReembolso}
+                    onPress={() => router.push({ pathname: '/reembolso', params: { id: r.id } })}
+                  >
+                    <Text style={styles.notaReembolso} numberOfLines={1}>
+                      {r.nota || 'Reembolso'} · {formatFecha(r.fecha)}
+                    </Text>
+                    <Text style={styles.importeReembolso}>+{formatEuros(r.importe)}</Text>
+                  </Pressable>
+                ))}
+                <Text style={styles.pistaReembolsos}>
+                  Te han devuelto {formatEuros(devuelto)}: lo has pagado tú {formatEuros(Math.max(editando.importe - devuelto, 0))}.
+                  El gasto de la sección no cambia; solo sube lo disponible.
+                </Text>
+              </>
+            ) : (
+              <Text style={styles.pistaReembolsos}>¿Te van a devolver parte? Añádelo y se sumará a lo disponible.</Text>
+            )}
+            <Pressable
+              style={styles.botonReembolso}
+              onPress={() => router.push({ pathname: '/reembolso', params: { gastoId: editando.id } })}
+            >
+              <Text style={styles.textoBotonReembolso}>+ Añadir reembolso</Text>
+            </Pressable>
+          </View>
+        )}
+        {editando && (
           <Pressable style={styles.botonBorrar} onPress={eliminar}>
             <Text style={styles.botonBorrarTexto}>🗑️ Eliminar gasto</Text>
           </Pressable>
@@ -262,6 +297,14 @@ function crearEstilos(tema: Tema) {
   quitar: { fontSize: 18, color: tema.textoSuave, paddingHorizontal: 4 },
   anadirProducto: { borderWidth: 2, borderStyle: 'dashed', borderRadius: 14, padding: 10, alignItems: 'center' },
   anadirProductoTexto: { fontWeight: '700', fontSize: 14 },
+  cajaReembolsos: { backgroundColor: tema.tarjeta, borderRadius: 18, padding: 16, marginTop: 20, gap: 8 },
+  tituloReembolsos: { fontSize: 15, fontWeight: '800', color: tema.texto },
+  filaReembolso: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
+  notaReembolso: { flex: 1, fontSize: 14, color: tema.texto },
+  importeReembolso: { fontSize: 14, fontWeight: '800', color: tema.positivo },
+  pistaReembolsos: { fontSize: 12, color: tema.textoSuave, lineHeight: 17 },
+  botonReembolso: { borderRadius: 14, padding: 12, alignItems: 'center', backgroundColor: suave(tema.positivo, 0.15) },
+  textoBotonReembolso: { color: tema.positivo, fontWeight: '800', fontSize: 14 },
   nota: { minHeight: 96, maxHeight: 200, paddingTop: 14 },
   botonBorrar: { borderRadius: 18, padding: 16, alignItems: 'center', marginTop: 12 },
   botonBorrarTexto: { color: tema.negativo, fontSize: 16, fontWeight: '700' },

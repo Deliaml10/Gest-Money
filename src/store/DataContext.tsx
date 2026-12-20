@@ -34,6 +34,20 @@ export type Gasto = {
 /** Aporte (importe positivo) o retirada (negativo) de la sección Ahorros */
 export type MovimientoAhorro = { id: string; importe: number; nota: string; fecha: string };
 
+/**
+ * Dinero que te devuelven (un Bizum por tu parte de una cena, etc.).
+ * Solo suma a lo disponible del mes en que llega: no cambia lo gastado en ninguna sección.
+ */
+export type Reembolso = {
+  id: string;
+  importe: number;
+  nota: string;
+  fecha: string;
+  /** Gasto con el que está relacionado (solo para saber de dónde viene) */
+  gastoId?: string;
+};
+export type DatosReembolso = { importe: number; nota: string; gastoId?: string };
+
 /** Resumen de ahorro de un mes */
 export type AhorroMes = {
   mes: string; // "AAAA-MM"
@@ -65,6 +79,7 @@ type Datos = {
   categorias: Categoria[];
   gastos: Gasto[];
   ahorros: MovimientoAhorro[];
+  reembolsos: Reembolso[];
   /** Primer mes con datos ("AAAA-MM"): desde aquí se cuentan los ahorros */
   inicio: string;
 };
@@ -97,6 +112,7 @@ const DATOS_INICIALES: Datos = {
   presupuesto: 0,
   presupuestosMes: {},
   ahorros: [],
+  reembolsos: [],
   inicio: claveMes(),
   temaId: TEMA_POR_DEFECTO,
   categorias: [
@@ -144,6 +160,7 @@ function normalizar(guardado: Partial<Datos>): Datos {
     // Datos de versiones sin historial: el presupuesto que había vale desde el primer mes
     presupuestosMes: guardado.presupuestosMes ?? (presupuesto > 0 ? { [inicio]: presupuesto } : {}),
     ahorros: guardado.ahorros ?? [],
+    reembolsos: guardado.reembolsos ?? [],
     inicio,
     temaId: guardado.temaId && TEMAS[guardado.temaId] ? guardado.temaId : TEMA_POR_DEFECTO,
     gastos,
@@ -181,7 +198,10 @@ type Ctx = Datos & {
   totalMes: number;
   /** Aportes − retiradas a Ahorros en el mes visto */
   ahorradoMes: number;
-  /** Presupuesto − gastos − aportes del mes visto */
+  /** Reembolsos recibidos en el mes visto */
+  reembolsosMes: Reembolso[];
+  totalReembolsosMes: number;
+  /** Presupuesto − gastos − aportes + reembolsos del mes visto */
   disponible: number;
   /** Ahorro de cada mes desde el inicio y total acumulado (solo se muestra en Ahorros) */
   resumenAhorros: { meses: AhorroMes[]; total: number };
@@ -194,6 +214,9 @@ type Ctx = Datos & {
   addMovimientoAhorro: (importe: number, nota: string, mes?: string) => void;
   updateMovimientoAhorro: (id: string, cambios: { importe?: number; nota?: string }) => void;
   deleteMovimientoAhorro: (id: string) => void;
+  addReembolso: (r: DatosReembolso) => void;
+  updateReembolso: (id: string, r: DatosReembolso) => void;
+  deleteReembolso: (id: string) => void;
   totalPorCategoria: Record<string, number>;
   /** Totales del mes por subcategoría (clave: id de subcategoría, o "sin:<idCategoria>") */
   totalPorSubcategoria: Record<string, number>;
@@ -269,6 +292,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     };
     const gastadoPorMes = sumaPorMes(datos.gastos);
     const ahorradoPorMes = sumaPorMes(datos.ahorros);
+    const reembolsadoPorMes = sumaPorMes(datos.reembolsos);
+    const reembolsosMes = datos.reembolsos
+      .filter((r) => claveMesDeIso(r.fecha) === mesVisto)
+      .sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const totalReembolsosMes = Math.round((reembolsadoPorMes[mesVisto] ?? 0) * 100) / 100;
 
     // Ahorros: solo lo que se aporta o retira a mano (nada se suma automáticamente).
     // Un registro por mes desde el inicio hasta el actual.
@@ -307,11 +335,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
       gastosMes,
       totalMes,
       ahorradoMes,
-      disponible: presupuestoMes - totalMes - ahorradoMes,
+      reembolsosMes,
+      totalReembolsosMes,
+      disponible: presupuestoMes - totalMes - ahorradoMes + totalReembolsosMes,
       presupuestoDe,
       presupuestoActual: presupuestoDe(mesActual),
       disponibleActual:
-        presupuestoDe(mesActual) - (gastadoPorMes[mesActual] ?? 0) - (ahorradoPorMes[mesActual] ?? 0),
+        presupuestoDe(mesActual) -
+        (gastadoPorMes[mesActual] ?? 0) -
+        (ahorradoPorMes[mesActual] ?? 0) +
+        (reembolsadoPorMes[mesActual] ?? 0),
       setAvisos: (cambios) => setDatos((d) => ({ ...d, avisos: { ...d.avisos, ...cambios } })),
       resumenAhorros: { meses: mesesAhorro, total: Math.round(totalAhorros * 100) / 100 },
       addMovimientoAhorro: (importe, nota, mes = mesActual) =>
@@ -335,6 +368,23 @@ export function DataProvider({ children }: { children: ReactNode }) {
               : a,
           ),
         })),
+      // Un reembolso cuenta en el mes en que llega el dinero (hoy)
+      addReembolso: ({ importe, nota, gastoId }) =>
+        setDatos((d) => ({
+          ...d,
+          reembolsos: [
+            { id: nuevoId(), importe: Math.round(importe * 100) / 100, nota: nota.trim(), gastoId, fecha: new Date().toISOString() },
+            ...d.reembolsos,
+          ],
+        })),
+      updateReembolso: (id, { importe, nota, gastoId }) =>
+        setDatos((d) => ({
+          ...d,
+          reembolsos: d.reembolsos.map((r) =>
+            r.id === id ? { ...r, importe: Math.round(importe * 100) / 100, nota: nota.trim(), gastoId } : r,
+          ),
+        })),
+      deleteReembolso: (id) => setDatos((d) => ({ ...d, reembolsos: d.reembolsos.filter((r) => r.id !== id) })),
       deleteMovimientoAhorro: (id) => setDatos((d) => ({ ...d, ahorros: d.ahorros.filter((a) => a.id !== id) })),
       totalPorCategoria,
       totalPorSubcategoria,
@@ -365,6 +415,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
           ...d,
           categorias: d.categorias.filter((c) => c.id !== id),
           gastos: d.gastos.filter((g) => g.categoriaId !== id),
+          reembolsos: d.reembolsos.map((r) =>
+            d.gastos.some((g) => g.id === r.gastoId && g.categoriaId === id) ? { ...r, gastoId: undefined } : r,
+          ),
           };
         });
       },
@@ -406,12 +459,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
       deleteGasto: (id) =>
         setDatos((d) => {
           borrarFoto(d.gastos.find((g) => g.id === id)?.ticket?.foto);
-          return { ...d, gastos: d.gastos.filter((g) => g.id !== id) };
+          return {
+            ...d,
+            gastos: d.gastos.filter((g) => g.id !== id),
+            // El reembolso se mantiene (el dinero sí llegó), pero ya sin gasto relacionado
+            reembolsos: d.reembolsos.map((r) => (r.gastoId === id ? { ...r, gastoId: undefined } : r)),
+          };
         }),
       borrarGastos: () =>
         setDatos((d) => {
           d.gastos.forEach((g) => borrarFoto(g.ticket?.foto));
-          return { ...d, gastos: [] };
+          return { ...d, gastos: [], reembolsos: d.reembolsos.map((r) => ({ ...r, gastoId: undefined })) };
         }),
       restablecerTodo: () => {
         setMesVisto(mesActual);

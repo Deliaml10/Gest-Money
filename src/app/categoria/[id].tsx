@@ -14,8 +14,14 @@ export default function DetalleCategoria() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     categorias, gastosMes, mesVisto, totalPorCategoria, totalPorSubcategoria,
-    deleteGasto, updateGasto, addSubcategoria, deleteSubcategoria, renameSubcategoria,
+    deleteGasto, updateGasto, addSubcategoria, deleteSubcategoria, renameSubcategoria, reembolsos,
   } = useDatos();
+  // Lo que te han devuelto de cada gasto (solo informativo: no resta del gasto)
+  const devueltoPorGasto = useMemo(() => {
+    const r: Record<string, number> = {};
+    for (const x of reembolsos) if (x.gastoId) r[x.gastoId] = (r[x.gastoId] ?? 0) + x.importe;
+    return r;
+  }, [reembolsos]);
   const [nuevoApartado, setNuevoApartado] = useState('');
   /** Apartado que se está editando (id) y el nombre escrito */
   const [editandoSub, setEditandoSub] = useState<string | null>(null);
@@ -260,7 +266,12 @@ export default function DetalleCategoria() {
                 onCambiar={(subId) => updateGasto(g.id, { subcategoriaId: subId })}
               />
             </View>
-            <Text style={styles.importe}>-{formatEuros(g.importe)}</Text>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={styles.importe}>-{formatEuros(g.importe)}</Text>
+              {devueltoPorGasto[g.id] ? (
+                <Text style={styles.devuelto}>↩️ +{formatEuros(devueltoPorGasto[g.id])}</Text>
+              ) : null}
+            </View>
           </Pressable>
         ))}
         {gastos.length === 0 ? (
@@ -280,6 +291,7 @@ function crearEstilos(tema: Tema) {
   botonTicket: { borderRadius: 18, padding: 16, alignItems: 'center', marginBottom: 24, ...sombra },
   botonTicketTexto: { color: '#fff', fontSize: 16, fontWeight: '800' },
   botonMas: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  devuelto: { fontSize: 12, fontWeight: '700', color: tema.positivo, marginTop: 2 },
   botonesCabecera: { flexDirection: 'row', gap: 8 },
   lapiz: { fontSize: 17 },
   lapizPequeno: { marginLeft: 10 },

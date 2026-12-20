@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { router } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Cruz } from '../components/Cruz';
 import { SelectorMes } from '../components/SelectorMes';
 import { useDatos, useTema } from '../store/DataContext';
 import { formatEuros } from '../utils/format';
@@ -12,7 +13,7 @@ export default function Inicio() {
   const styles = useMemo(() => crearEstilos(tema), [tema]);
   const {
     cargado, errorCarga, categorias, presupuestoMes: presupuesto, totalMes, disponible, totalPorCategoria,
-    mesVisto, mesActual, resumenAhorros, avisos,
+    mesVisto, mesActual, resumenAhorros, avisos, reembolsosMes, totalReembolsosMes,
   } = useDatos();
 
   if (!cargado) {
@@ -71,6 +72,9 @@ export default function Inicio() {
           <View style={styles.burbuja2} />
           <Text style={styles.etiquetaClara}>{esMesActual ? '💰 Te queda disponible' : '💰 Te sobró ese mes'}</Text>
           <Text style={styles.disponible}>{formatEuros(disponible)}</Text>
+          {totalReembolsosMes > 0 && (
+            <Text style={styles.lineaReembolsos}>Incluye +{formatEuros(totalReembolsosMes)} de reembolsos</Text>
+          )}
           {enNegativo && <Text style={styles.aviso}>¡Te has pasado del presupuesto! 😬</Text>}
           {pocoPresupuesto && (
             <Text style={styles.aviso}>⚠️ Te quedan menos de {formatEuros(avisos.umbral)} este mes</Text>
@@ -116,6 +120,35 @@ export default function Inicio() {
           <Text style={[styles.importeAhorro, { color: tema.positivo }]}>
             {formatEuros(ahorroMes?.total ?? 0)}
           </Text>
+        </Pressable>
+
+        {/* Reembolsos: dinero que te devuelven (Bizum…). Solo suma a lo disponible. */}
+        <Pressable
+          style={styles.reembolsos}
+          onPress={() => router.push(reembolsosMes.length ? '/reembolsos' : '/reembolso')}
+        >
+          <View style={[styles.circuloEmoji, { backgroundColor: suave(tema.positivo, 0.25), marginBottom: 0 }]}>
+            <Text style={styles.emoji}>↩️</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.nombreSeccion}>Reembolsos</Text>
+            <Text style={styles.parteSeccion}>
+              {reembolsosMes.length
+                ? `${reembolsosMes.length} ${reembolsosMes.length === 1 ? 'reembolso' : 'reembolsos'} ${esMesActual ? 'este mes' : 'ese mes'}`
+                : 'Toca para añadir un Bizum que te devuelvan'}
+            </Text>
+          </View>
+          {reembolsosMes.length > 0 ? (
+            <Text style={[styles.importeAhorro, { color: tema.positivo }]}>+{formatEuros(totalReembolsosMes)}</Text>
+          ) : null}
+          <Pressable
+            style={styles.masReembolso}
+            onPress={() => router.push('/reembolso')}
+            hitSlop={6}
+            accessibilityLabel="Añadir reembolso"
+          >
+            <Cruz tamano={14} grosor={3} />
+          </Pressable>
         </Pressable>
 
         {/* Secciones */}
@@ -273,6 +306,27 @@ function crearEstilos(tema: Tema) {
     marginBottom: 24,
   },
   importeAhorro: { fontSize: 18, fontWeight: '800' },
+  reembolsos: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: tema.tarjeta,
+    borderRadius: 22,
+    padding: 16,
+    marginTop: -12,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: suave(tema.positivo, 0.35),
+  },
+  masReembolso: {
+    width: 32,
+    height: 32,
+    borderRadius: 11,
+    backgroundColor: tema.positivo,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lineaReembolsos: { color: 'rgba(255,255,255,0.9)', fontSize: 13, fontWeight: '600', marginTop: 2 },
   textoNueva: { color: tema.primario, fontWeight: '800', fontSize: 14 },
 });
 }
